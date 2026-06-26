@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>FP16 vs BF16 · 浮点精度交互演示</title>
+  <link rel="stylesheet" href="css/styles.css" />
+</head>
+<body>
+  <header class="site-header">
+    <div class="wrap">
+      <h1>FP16 <span class="vs">vs</span> BF16</h1>
+      <p class="subtitle">同样是 16 位，却是两种截然不同的取舍。<br />拖动、输入、模拟，亲眼看见<strong>取值范围</strong>与<strong>精度</strong>之间的权衡。</p>
+    </div>
+  </header>
+
+  <main class="wrap">
+
+    <!-- ============ 模块 1: 格式对比 ============ -->
+    <section class="card" id="sec-format">
+      <h2><span class="num">1</span> 位布局：16 个比特的两种分法</h2>
+      <p class="lead">两种格式都用 16 位，但分配方式不同。指数位决定<strong>能表示多大/多小</strong>（范围），尾数位决定<strong>能表示多细</strong>（精度）。</p>
+      <div class="format-grid">
+        <div class="format-spec fp16">
+          <h3>FP16 <small>IEEE 754 半精度</small></h3>
+          <div class="bit-legend-row">
+            <span class="seg sign">符号 ×1</span>
+            <span class="seg exp">指数 ×5</span>
+            <span class="seg mant">尾数 ×10</span>
+          </div>
+          <ul class="spec-list">
+            <li>指数偏置 <b>15</b></li>
+            <li>最大值 <b>65504</b></li>
+            <li>最小正规数 <b>≈ 6.1×10⁻⁵</b></li>
+            <li>有效精度 <b>≈ 3.3 位十进制</b></li>
+          </ul>
+          <p class="spec-tag good">精度高</p>
+          <p class="spec-tag bad">范围窄</p>
+        </div>
+        <div class="format-spec bf16">
+          <h3>BF16 <small>Google bfloat16</small></h3>
+          <div class="bit-legend-row">
+            <span class="seg sign">符号 ×1</span>
+            <span class="seg exp">指数 ×8</span>
+            <span class="seg mant">尾数 ×7</span>
+          </div>
+          <ul class="spec-list">
+            <li>指数偏置 <b>127</b></li>
+            <li>最大值 <b>≈ 3.4×10³⁸</b></li>
+            <li>最小正规数 <b>≈ 1.2×10⁻³⁸</b></li>
+            <li>有效精度 <b>≈ 2.4 位十进制</b></li>
+          </ul>
+          <p class="spec-tag good">范围广（与 FP32 相同）</p>
+          <p class="spec-tag bad">精度低</p>
+        </div>
+      </div>
+      <p class="insight">💡 BF16 把多出来的 3 个比特从尾数挪给了指数 —— 牺牲精度，换来和 32 位浮点一样宽的动态范围。这正是它在深度学习训练里大受欢迎的原因。</p>
+    </section>
+
+    <!-- ============ 模块 2: 实时编码器 ============ -->
+    <section class="card" id="sec-encoder">
+      <h2><span class="num">2</span> 实时编码器：输入一个数，看它被怎样存储</h2>
+      <p class="lead">输入任意数值，下面会实时显示它在 FP16 / BF16 中的<strong>真实位模式</strong>、被舍入后<strong>实际存下的值</strong>，以及误差。</p>
+
+      <div class="encoder-input">
+        <label for="valInput">输入值</label>
+        <input type="number" id="valInput" value="0.1" step="any" />
+        <input type="range" id="valSlider" min="-100" max="100" step="0.01" value="0.1" />
+      </div>
+      <div class="presets" id="encoderPresets">
+        <span class="preset-label">试试这些：</span>
+        <button data-val="0.1">0.1</button>
+        <button data-val="3.1415926">π</button>
+        <button data-val="256.7">256.7</button>
+        <button data-val="65504">65504</button>
+        <button data-val="70000">70000</button>
+        <button data-val="0.000001">1e-6</button>
+        <button data-val="1e-40">1e-40</button>
+        <button data-val="123456">123456</button>
+      </div>
+
+      <div class="encoder-grid">
+        <!-- FP16 卡 -->
+        <div class="enc-card fp16" id="encFp16">
+          <h3>FP16</h3>
+          <div class="bits-row" data-bits="fp16"></div>
+          <dl class="enc-stats">
+            <div><dt>存储值</dt><dd class="stored"></dd></div>
+            <div><dt>绝对误差</dt><dd class="abserr"></dd></div>
+            <div><dt>相对误差</dt><dd class="relerr"></dd></div>
+            <div><dt>位模式</dt><dd class="hex mono"></dd></div>
+          </dl>
+          <p class="status-note"></p>
+        </div>
+        <!-- BF16 卡 -->
+        <div class="enc-card bf16" id="encBf16">
+          <h3>BF16</h3>
+          <div class="bits-row" data-bits="bf16"></div>
+          <dl class="enc-stats">
+            <div><dt>存储值</dt><dd class="stored"></dd></div>
+            <div><dt>绝对误差</dt><dd class="abserr"></dd></div>
+            <div><dt>相对误差</dt><dd class="relerr"></dd></div>
+            <div><dt>位模式</dt><dd class="hex mono"></dd></div>
+          </dl>
+          <p class="status-note"></p>
+        </div>
+      </div>
+      <p class="verdict" id="encoderVerdict"></p>
+    </section>
+
+    <!-- ============ 模块 3: 取值范围 ============ -->
+    <section class="card" id="sec-range">
+      <h2><span class="num">3</span> 取值范围：谁会溢出？谁会归零？</h2>
+      <p class="lead">对数刻度的数轴。两条彩带分别是 FP16 与 BF16 能正常表示的范围。落在带外的输入会<strong>上溢成 Inf</strong> 或 <strong>下溢成 0</strong>。</p>
+      <div class="range-viz" id="rangeViz">
+        <div class="range-axis" id="rangeAxis"></div>
+        <div class="range-band fp16" id="bandFp16"><span>FP16</span></div>
+        <div class="range-band bf16" id="bandBf16"><span>BF16</span></div>
+        <div class="range-marker" id="rangeMarker"><span class="marker-label"></span></div>
+      </div>
+      <div class="range-readout" id="rangeReadout"></div>
+      <p class="insight">💡 训练大模型时，梯度可能小到 10⁻⁸ 量级。在 FP16 里这些梯度会直接归零（下溢），而 BF16 的宽指数范围能稳稳接住 —— 这就是为什么 BF16 训练通常不需要 loss scaling。</p>
+    </section>
+
+    <!-- ============ 模块 4: 精度 / ULP ============ -->
+    <section class="card" id="sec-ulp">
+      <h2><span class="num">4</span> 精度：相邻两个可表示数之间有多大的「缝」</h2>
+      <p class="lead">浮点数不是连续的。ULP（Unit in the Last Place）是某个值附近相邻两个可表示数之间的间隔。间隔越大，精度越差。</p>
+      <div class="ulp-input">
+        <label for="ulpInput">在此数值附近观察</label>
+        <input type="number" id="ulpInput" value="1" step="any" />
+        <div class="presets">
+          <button data-ulp="1">1</button>
+          <button data-ulp="100">100</button>
+          <button data-ulp="1000">1000</button>
+          <button data-ulp="10000">10000</button>
+          <button data-ulp="0.01">0.01</button>
+        </div>
+      </div>
+      <div class="ulp-grid" id="ulpGrid"></div>
+      <div class="numberline-wrap">
+        <h4>数轴放大镜：在该值附近，可表示的「刻度」分布</h4>
+        <div class="numberline" id="nlFp16"><span class="nl-tag fp16-tag">FP16</span><canvas></canvas></div>
+        <div class="numberline" id="nlBf16"><span class="nl-tag bf16-tag">BF16</span><canvas></canvas></div>
+      </div>
+      <p class="insight">💡 数值越大，浮点的「缝」越宽。在 10000 附近，BF16 的相邻刻度间隔可达 64 —— 也就是说它根本分不清 10000 和 10010。</p>
+    </section>
+
+    <!-- ============ 模块 5: 误差累积 ============ -->
+    <section class="card" id="sec-accum">
+      <h2><span class="num">5</span> 误差累积：一次小误差，乘以一万次会怎样</h2>
+      <p class="lead">深度学习里充满了海量的累加（求和、点积）。这里把一个步长累加 N 次，分别用 FP16、BF16 和 FP32（作为参考真值）计算，看误差如何滚雪球。</p>
+      <div class="accum-controls">
+        <label>步长 <input type="number" id="accStep" value="0.001" step="any" /></label>
+        <label>累加次数 <input type="number" id="accCount" value="10000" step="1" min="1" /></label>
+        <button id="accRun" class="run-btn">运行模拟</button>
+      </div>
+      <div class="accum-results" id="accResults"></div>
+      <div class="chart-wrap">
+        <canvas id="accChart" width="900" height="340"></canvas>
+        <div class="chart-legend">
+          <span class="lg fp32">FP32（参考真值）</span>
+          <span class="lg bf16">BF16 累加</span>
+          <span class="lg fp16">FP16 累加</span>
+        </div>
+      </div>
+      <p class="insight">💡 关键现象「吞加」：当累加和变大，它的 ULP（刻度间隔）会超过步长，于是 <code>sum + step == sum</code>，加法彻底失效。谁先吞加？<strong>精度更低的 BF16 更早卡住</strong>（默认参数下 BF16 停在 0.5，FP16 还能涨到 4）。也就是说，<strong>在数值不超范围时，累加精度由尾数位决定，FP16 反而更准</strong>。BF16 的真正价值是<strong>范围</strong>而非累加精度 —— 这正是真实训练中「用 BF16 存储、用 FP32 累加」的原因。试试把步长改成 50、次数 100000，让总和冲到上万，就能看到 FP16 因接近上限而崩坏、BF16 依旧稳健的另一面。</p>
+    </section>
+
+    <section class="card summary">
+      <h2>一句话总结</h2>
+      <p class="big-summary">
+        <strong class="fp16-fg">FP16</strong>：精度更高，但范围窄、易溢出/下溢。<br />
+        <strong class="bf16-fg">BF16</strong>：精度更低，但范围与 FP32 一致，训练更稳。<br />
+        <span class="dim">16 个比特就这么多，给了精度就给不了范围 —— 选择取决于你的数据落在哪里。</span>
+      </p>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap">
+      <p>所有数值均由页面内的真实 IEEE 754 编解码器实时计算（就近舍入到偶数，完整处理次正规数 / 溢出 / 下溢）。</p>
+    </div>
+  </footer>
+
+  <script src="js/float16.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
